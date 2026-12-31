@@ -95,6 +95,12 @@ fn notify(h: isize, s: State) {
     set_state(s);
     unsafe { let _ = PostMessageW(Some(HWND(h as _)), WM_UPDATE, WPARAM(0), LPARAM(0)); }
 }
+/// Supprime les installateurs laissés par les mises à jour précédentes.
+pub fn cleanup() {
+    for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with("rustnote-update-") { let _ = std::fs::remove_dir_all(e.path()); }
+    }
+}
 pub fn check_async(h: HWND) {
     if matches!(state(), State::Checking | State::Downloading(..) | State::Ready(_)) { return; }
     set_state(State::Checking);

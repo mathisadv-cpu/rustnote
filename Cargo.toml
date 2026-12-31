@@ -1,6 +1,6 @@
 [package]
 name = "rustnote"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "Un bloc-notes Windows natif, léger et rapide, écrit en Rust"
 license = "MIT"

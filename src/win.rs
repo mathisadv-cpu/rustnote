@@ -1419,7 +1419,7 @@ impl Win {
                 T_CHECK => {
                     unsafe { let _ = KillTimer(Some(self.hwnd), T_CHECK); }
                     let due = { let mut s = app().set.borrow_mut(); let d = s.auto_update && now().abs_diff(s.last_check) > 86_400; if d { s.last_check = now(); } d };
-                    if due { app().save_settings(); update::check_async(self.hwnd); }
+                    if due { update::cleanup(); app().save_settings(); update::check_async(self.hwnd); }
                 }
                 _ => {}
             },

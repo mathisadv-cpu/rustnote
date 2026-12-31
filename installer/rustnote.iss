@@ -1,4 +1,4 @@
-; Compilation : iscc /DVersion=1.0.0 installer\rustnote.iss
+﻿; Compilation : iscc /DVersion=1.0.0 installer\rustnote.iss
 #ifndef Version
   #define Version "0.0.0"
 #endif
