@@ -202,6 +202,11 @@ pub fn track(owner: HWND, items: &[Item], x: i32, y: i32, dpi: i32, keyboard: bo
     // Sous-menu à ouvrir ou fermer quand la souris s'est posée assez longtemps.
     let mut wait: Option<(usize, Option<usize>, Instant)> = None;
     let mut mouse = POINT { x: i32::MIN, y: 0 };
+    // Windows simule un mouvement quand une fenêtre apparaît sous une souris immobile : à ignorer,
+    // sinon un menu ouvert au clavier sélectionnerait l'entrée qui se trouve dessous.
+    let cursor = || { let mut p = POINT::default(); unsafe { let _ = GetCursorPos(&mut p); } p };
+    let rest = cursor();
+    let mut still = true;
     let margin = k.px(SHADOW);
     CANCEL.set(false);
     for l in &mut lv { l.step(&k, 0.0, anim); }
@@ -220,7 +225,8 @@ pub fn track(owner: HWND, items: &[Item], x: i32, y: i32, dpi: i32, keyboard: bo
                     match m.message {
                         WM_MOUSEMOVE | WM_NCMOUSEMOVE => {
                             SetCursor(LoadCursorW(None, IDC_ARROW).ok());
-                            if (p.x, p.y) == (mouse.x, mouse.y) { continue; }
+                            still = still && cursor() == rest;
+                            if p == mouse || still && p == rest { continue; }
                             mouse = p;
                             match at {
                                 Some(i) => {

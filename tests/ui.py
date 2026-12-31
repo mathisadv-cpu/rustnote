@@ -178,7 +178,8 @@ def popups(a, n=1):
         time.sleep(.05)
     # Un menu se ferme, à raison, quand une autre application passe devant : ce n'est alors pas un échec.
     if n and u.GetForegroundWindow() != a.h: raise Interrupted('une autre fenêtre est passée devant')
-    raise AssertionError(f'{n} menu(s) attendu(s), {len(w)} ouvert(s)')
+    c = W.POINT(); u.GetCursorPos(C.byref(c)); r = W.RECT(); u.GetWindowRect(a.h, C.byref(r))
+    raise AssertionError(f'{n} menu(s) attendu(s), {len(w)} ouvert(s) ; souris {c.x},{c.y}, fenêtre {r.left},{r.top},{r.right},{r.bottom}')
 
 def t_menus(d, exe):
     f = d / 'm.txt'; f.write_text('mot')
@@ -197,6 +198,7 @@ def t_menus(d, exe):
     a.click(px(35), px(63)); popups(a); a.click(px(35), px(63)); popups(a, 0)    # second clic : referme
     a.key(0x79); popups(a)                                                       # F10, flèche droite, bas, Entrée
     a.key(0x27, h=a.h); popups(a); a.key(0x23, h=a.h); a.key(0x26, h=a.h); a.key(ENTER, h=a.h); popups(a, 0)
+    if u.GetForegroundWindow() != a.h: raise Interrupted('une autre fenêtre est passée devant')
     assert ':' in a.text() and 'mot' in a.text(), ('Heure/Date au clavier', a.text())
     a.type('X'); assert 'X' in a.text(), 'le texte garde le focus'
 
