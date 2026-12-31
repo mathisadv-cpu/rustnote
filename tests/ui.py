@@ -190,10 +190,11 @@ def t_menus(d, exe):
     def at(h, x, y, *msgs):
         for m in msgs: u.PostMessageW(h, m, 0, (y << 16) | (x & 0xFFFF))
         time.sleep(.35)
+    edit, view = (105, 175) if k.GetUserDefaultUILanguage() & 0x3FF == 0x0C else (76, 127)      # largeur des libellés
     a.click(px(35), px(63)); w = popups(a)[0]; a.shot(d / 'fichier.png', w)
-    at(a.h, px(105), px(63), 0x200); popups(a)                                  # glisser vers « Modifier »
+    at(a.h, px(edit), px(63), 0x200); popups(a)                                  # glisser vers « Modifier »
     a.shot(d / 'modifier.png'); a.key(ESC, h=a.h); popups(a, 0)
-    a.click(px(175), px(63)); w = popups(a)[0]                                  # Affichage > Zoom > Zoom avant
+    a.click(px(view), px(63)); w = popups(a)[0]                                  # Affichage > Zoom > Zoom avant
     at(w, px(60), px(18 + 4 + 16), 0x200); sub = [x for x in popups(a, 2) if x != w][0]
     at(sub, px(60), px(18 + 4 + 16), 0x200, 0x201, 0x202); popups(a, 0); a.shot(d / 'zoom.png')
     a.click(px(35), px(63)); popups(a); a.click(px(500), px(400)); popups(a, 0)  # clic à côté
