@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RustNote, le bloc-notes réécrit en Rust</title>
+<meta name="description" content="Un bloc-notes Windows natif et léger, écrit en Rust. Onglets, session conservée, Markdown.">
+<meta property="og:title" content="RustNote">
+<meta property="og:description" content="Le bloc-notes de Windows, réécrit en Rust.">
+<meta property="og:image" content="https://mathisadv-cpu.github.io/rustnote/sombre.png">
+<link rel="icon" href="icon.png">
+<style>
+:root{color-scheme:light dark;--bg:#f6efe9;--sheet:#fffdfb;--ink:#1f1a17;--dim:#6b5e56;--line:#e0d3ca;--rust:#b7410e;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1816;--sheet:#231e1b;--ink:#f3ece7;--dim:#a89a90;--line:#3a322d;--rust:#f0834a;--on:#1c1816}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+main,footer{max-width:1040px;margin:auto;padding:0 24px}
+a{color:var(--rust)}
+:focus-visible{outline:2px solid var(--rust);outline-offset:3px;border-radius:4px}
+header{padding:72px 0 40px;display:grid;gap:18px;justify-items:start}
+header img{width:72px;height:72px}
+h1{font:700 clamp(2.4rem,7vw,4.4rem)/1.03 Consolas,"Cascadia Mono",ui-monospace,monospace;letter-spacing:-.04em;margin:0;text-wrap:balance}
+h1 span{color:var(--dim);font-weight:400}
+header p{max-width:38em;margin:0;font-size:1.15rem;color:var(--dim)}
+.go{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;margin-top:6px}
+.btn{background:var(--rust);color:var(--on);text-decoration:none;font-weight:600;padding:13px 24px;border-radius:7px}
+.btn:hover{filter:brightness(1.08)}
+.shot{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:9px}
+dl.nums{display:grid;grid-template-columns:repeat(3,1fr);margin:28px 0 72px;border-block:1px solid var(--line)}
+dl.nums div{padding:18px 20px 18px 0;display:flex;flex-direction:column-reverse}
+dl.nums div+div{border-left:1px solid var(--line);padding-left:20px}
+dl.nums dd{margin:0;font:700 1.9rem/1.2 Consolas,monospace}
+dl.nums dt{color:var(--dim);font-size:.92rem}
+h2{font:700 1.7rem/1.2 Consolas,"Cascadia Mono",monospace;letter-spacing:-.02em;margin:0 0 20px}
+section{margin-bottom:72px}
+.list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:26px 44px}
+.list b{display:block}
+.list li{color:var(--dim)}.list b{color:var(--ink)}
+.keys{width:100%;border-collapse:collapse}
+.keys td{padding:9px 0;border-bottom:1px solid var(--line)}
+.keys td:last-child{text-align:right}
+kbd{font:.86em Consolas,monospace;background:var(--sheet);border:1px solid var(--line);border-radius:4px;padding:3px 7px;white-space:nowrap}
+.note{max-width:44em}
+footer{border-top:1px solid var(--line);padding-block:26px 48px;color:var(--dim);font-size:.92rem}
+@media(max-width:560px){header{padding-top:40px}dl.nums{grid-template-columns:1fr}dl.nums div+div{border-left:0;border-top:1px solid var(--line);padding-left:0}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <img src="icon.png" alt="">
+  <h1><span># </span>RustNote</h1>
+  <p>Le bloc-notes de Windows, réécrit en Rust. Mêmes menus, mêmes raccourcis, mêmes onglets, dans un programme d'à peine plus d'un demi-mégaoctet. Sans IA, sans compte.</p>
+  <div class="go">
+    <a class="btn" href="https://github.com/mathisadv-cpu/rustnote/releases/latest/download/rustnote-setup.exe">Télécharger pour Windows</a>
+    <a href="https://github.com/mathisadv-cpu/rustnote">Code source sur GitHub</a>
+  </div>
+</header>
+<picture>
+  <source srcset="sombre.png" media="(prefers-color-scheme: dark)">
+  <img class="shot" src="clair.png" width="964" height="672" alt="Fenêtre de RustNote : trois onglets et une note Markdown mise en forme">
+</picture>
+<dl class="nums">
+  <div><dt>l'exécutable complet</dt><dd>0,6 Mo</dd></div>
+  <div><dt>de mémoire avec trois onglets ouverts</dt><dd>≈ 5 Mo</dd></div>
+  <div><dt>pour afficher la fenêtre, sur le PC de développement</dt><dd>≈ 60 ms</dd></div>
+</dl>
+<section>
+  <h2>Ce que tu connais déjà</h2>
+  <ul class="list">
+    <li><b>Des onglets</b>À réordonner, à détacher dans une autre fenêtre, à rouvrir si tu en fermes un par erreur.</li>
+    <li><b>Rien ne se perd</b>Ferme sans enregistrer : tout revient à l'ouverture, même après un plantage.</li>
+    <li><b>Rechercher et remplacer</b>Casse, mot entier, retour au début. « Tout remplacer » s'annule en une seule fois.</li>
+    <li><b>Markdown en direct</b>Titres, listes, gras et liens prennent forme pendant la frappe. Le fichier reste du texte pur.</li>
+    <li><b>Tous les encodages</b>ANSI, UTF-8, UTF-16, et les fins de ligne Windows, Unix ou Macintosh, conservés tels quels.</li>
+    <li><b>Orthographe et impression</b>Avec le correcteur et les imprimantes de Windows, en thème clair ou sombre.</li>
+  </ul>
+</section>
+<section>
+  <h2>Les raccourcis</h2>
+  <table class="keys">
+    <tr><td>Nouvel onglet</td><td><kbd>Ctrl+N</kbd></td></tr>
+    <tr><td>Rouvrir l'onglet fermé</td><td><kbd>Ctrl+Maj+T</kbd></td></tr>
+    <tr><td>Enregistrer tout</td><td><kbd>Ctrl+Alt+S</kbd></td></tr>
+    <tr><td>Rechercher, remplacer</td><td><kbd>Ctrl+F</kbd> <kbd>Ctrl+H</kbd></td></tr>
+    <tr><td>Atteindre une ligne</td><td><kbd>Ctrl+G</kbd></td></tr>
+    <tr><td>Insérer l'heure et la date</td><td><kbd>F5</kbd></td></tr>
+  </table>
+</section>
+<section class="note">
+  <h2>Avant d'installer</h2>
+  <p>RustNote demande Windows 10 ou 11 en 64 bits, sans droits administrateur. L'installateur n'est pas signé : SmartScreen peut afficher un avertissement. Clique sur « Informations complémentaires », puis « Exécuter quand même ».</p>
+  <p>Une fois par jour, l'application demande à GitHub s'il existe une nouvelle version, et vérifie son empreinte avant de l'installer. Cette recherche se désactive dans les paramètres.</p>
+</section>
+</main>
+<footer>Logiciel libre sous licence MIT. RustNote n'est affilié ni à Microsoft ni à la Rust Foundation.</footer>
+</body>
+</html>
