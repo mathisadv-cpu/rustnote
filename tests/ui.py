@@ -178,6 +178,8 @@ def popups(a, n=1):
         time.sleep(.05)
     # Un menu se ferme, à raison, quand une autre application passe devant : ce n'est alors pas un échec.
     if n and u.GetForegroundWindow() != a.h: raise Interrupted('une autre fenêtre est passée devant')
+    out = pathlib.Path('echec'); out.mkdir(exist_ok=True); a.shot(out / 'fenetre.png')
+    for i, h in enumerate(w): a.shot(out / f'menu{i}.png', h)
     c = W.POINT(); u.GetCursorPos(C.byref(c)); r = W.RECT(); u.GetWindowRect(a.h, C.byref(r))
     raise AssertionError(f'{n} menu(s) attendu(s), {len(w)} ouvert(s) ; souris {c.x},{c.y}, fenêtre {r.left},{r.top},{r.right},{r.bottom}')
 

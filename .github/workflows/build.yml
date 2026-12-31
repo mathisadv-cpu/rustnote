@@ -22,6 +22,11 @@ jobs:
       - run: cargo build --release --locked
       - name: Tests d'interface
         run: python tests/ui.py --clipboard
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: echec
+          path: echec/
       - name: Impression dans un PDF
         continue-on-error: true
         run: |
