@@ -101,10 +101,12 @@ dependencies = [
 
 [[package]]
 name = "rustnote"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "embed-resource",
  "windows",
+ "windows-core",
+ "windows-numerics",
 ]
 
 [[package]]

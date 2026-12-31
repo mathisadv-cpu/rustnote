@@ -10,7 +10,7 @@ use windows::Win32::UI::Controls::RichEdit::*;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::*;
 
-struct Ask { title: String, msg: String, buttons: Vec<String>, edit: Cell<HWND>, brush: HBRUSH, fonts: Fonts, dpi: i32, hot: Cell<usize>, focus: Cell<usize>, done: Cell<Option<usize>>, rects: RefCell<Vec<RECT>>, input: bool }
+struct Ask { title: String, msg: String, buttons: Vec<String>, edit: Cell<HWND>, fonts: Fonts, dpi: i32, hot: Cell<usize>, focus: Cell<usize>, done: Cell<Option<usize>>, rects: RefCell<Vec<RECT>>, input: bool }
 thread_local!(static ASK: Cell<*const Ask> = const { Cell::new(std::ptr::null()) });
 
 unsafe extern "system" fn ask_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -22,14 +22,13 @@ unsafe extern "system" fn ask_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let mut ps = PAINTSTRUCT::default();
             let dc = BeginPaint(h, &mut ps);
             let r = client(h);
-            {
-                let c = Canvas::new(dc, ps.rcPaint, r, a.dpi);
+            if let Some(c) = Canvas::new(dc, ps.rcPaint, a.dpi) {
                 let p = |v| c.px(v);
                 c.fill(r, th.bar);
                 c.fill(rc(0, r.bottom - p(72), r.right, r.bottom), th.strip);
                 c.outline(r, 8, th.line);
                 c.left(&a.title, rc(p(24), p(20), r.right - p(24), p(48)), a.fonts.bold, th.text);
-                c.text(&a.msg, rc(p(24), p(54), r.right - p(24), r.bottom - p(76)), a.fonts.ui, th.dim, DT_WORDBREAK);
+                if !a.input { c.wrapped(&a.msg, rc(p(24), p(54), r.right - p(24), r.bottom - p(76)), a.fonts.ui, th.dim); }
                 if a.input {
                     let f = rc(p(24), p(56), r.right - p(24), p(90));
                     c.round(f, 5, th.field);
@@ -51,12 +50,6 @@ unsafe extern "system" fn ask_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         }
         WM_LBUTTONUP => { let i = hit(lp); if i != usize::MAX { a.done.set(Some(i)); } }
         WM_CLOSE => a.done.set(Some(usize::MAX)),
-        WM_CTLCOLOREDIT => {
-            let dc = HDC(wp.0 as _);
-            SetTextColor(dc, cref(th.text));
-            SetBkColor(dc, cref(th.field));
-            return LRESULT(a.brush.0 as isize);
-        }
         _ => return DefWindowProcW(h, m, wp, lp),
     }
     LRESULT(0)
@@ -73,18 +66,10 @@ pub fn ask(owner: HWND, title: &str, msg: &str, buttons: &[&str], input: Option<
         });
         let dpi = GetDpiForWindow(owner).max(96) as i32;
         let p = |v: i32| (v * dpi + 48) / 96;
-        let a = Ask { title: title.into(), msg: msg.into(), buttons: buttons.iter().map(|s| s.to_string()).collect(), edit: Default::default(), brush: CreateSolidBrush(cref(app().theme().field)),
+        let a = Ask { title: title.into(), msg: msg.into(), buttons: buttons.iter().map(|s| s.to_string()).collect(), edit: Default::default(),
             fonts: Fonts::new(dpi), dpi, hot: Cell::new(usize::MAX), focus: Cell::new(if input.is_some() { usize::MAX } else { 0 }), done: Cell::new(None), rects: Default::default(), input: input.is_some() };
         let width = p(440);
-        let text_h = {
-            let dc = GetDC(None);
-            let old = SelectObject(dc, a.fonts.ui.into());
-            let mut r = rc(0, 0, width - p(48), 0);
-            DrawTextW(dc, &mut msg.encode_utf16().chain([32]).collect::<Vec<_>>(), &mut r, DT_WORDBREAK | DT_CALCRECT | DT_NOPREFIX);
-            SelectObject(dc, old);
-            ReleaseDC(None, dc);
-            if a.input { p(38) } else { r.bottom }
-        };
+        let text_h = if a.input { p(38) } else { text_height(msg, a.fonts.ui, width - p(48)) };
         let height = p(54) + text_h + p(20) + p(72);
         let (n, gap) = (buttons.len() as i32, p(8));
         let bw = (width - p(48) - gap * (n - 1)) / n;
@@ -92,7 +77,7 @@ pub fn ask(owner: HWND, title: &str, msg: &str, buttons: &[&str], input: Option<
         let mut o = RECT::default();
         let _ = GetWindowRect(owner, &mut o);
         ASK.set(&a);
-        let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("RustNoteAsk"), pw(&wide(title)), WS_POPUP, (o.left + o.right - width) / 2, (o.top + o.bottom - height) / 2, width, height, Some(owner), None, Some(inst()), None) else {
+        let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("RustNoteAsk"), pw(&wide(title)), WS_POPUP | WS_CLIPCHILDREN, (o.left + o.right - width) / 2, (o.top + o.bottom - height) / 2, width, height, Some(owner), None, Some(inst()), None) else {
             ASK.set(std::ptr::null());
             return (None, String::new());
         };
@@ -100,8 +85,10 @@ pub fn ask(owner: HWND, title: &str, msg: &str, buttons: &[&str], input: Option<
         let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND as *const _ as _, 4);
         set_window_dark(h, app().dark.get(), true);
         if let Some(v) = input {
-            let e = CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), pw(&wide(v)), WS_CHILD | WS_VISIBLE | WINDOW_STYLE((ES_AUTOHSCROLL | ES_NUMBER) as u32), p(34), p(64), width - p(68), p(20), Some(h), None, Some(inst()), None).unwrap_or_default();
-            sm(e, WM_SETFONT, a.fonts.ui.0 as usize, 1);
+            let e = crate::rich::field(h, "", true);
+            crate::rich::style_field(e, a.fonts.ui, dpi, app().theme());
+            let _ = SetWindowPos(e, None, p(34), p(64), width - p(68), p(20), SWP_NOZORDER | SWP_SHOWWINDOW);
+            let _ = SetWindowTextW(e, pw(&wide(v)));
             sm(e, windows::Win32::UI::Controls::EM_SETSEL, 0, -1);
             a.edit.set(e);
         }
@@ -132,7 +119,6 @@ pub fn ask(owner: HWND, title: &str, msg: &str, buttons: &[&str], input: Option<
         let _ = SetForegroundWindow(owner);
         let _ = DestroyWindow(h);
         ASK.set(std::ptr::null());
-        let _ = DeleteObject(a.brush.into());
         (a.done.get().filter(|i| *i != usize::MAX), out)
     }
 }
@@ -246,7 +232,7 @@ pub fn print(owner: HWND, edit: HWND, title: &str) -> Result<(), String> {
 /// Met en page dans un contrôle caché, en noir sur blanc quel que soit le thème.
 pub unsafe fn print_dc(owner: HWND, dc: HDC, txt: &[u16], title: &str, file: Option<&Path>) -> Result<(), String> {
     let fail = || t("L'imprimante a refusé le document.", "The printer rejected the document.").to_string();
-    let h = editor::create(owner, usize::MAX);
+    let h = editor::create_std(owner, usize::MAX);
     editor::apply_look(h, &None);
     let black = CHARFORMATW { cbSize: size_of::<CHARFORMATW>() as u32, dwMask: CFM_COLOR, ..Default::default() };
     sm(h, EM_SETCHARFORMAT, SCF_DEFAULT as usize, &black as *const _ as isize);

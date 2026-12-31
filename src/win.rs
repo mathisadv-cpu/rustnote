@@ -2,13 +2,13 @@
 //!
 //! Tout l'état mutable passe par `Cell`/`RefCell` car Windows rappelle `wndproc` pendant nos propres appels.
 //! Règle : ne jamais garder un emprunt `RefCell` ouvert pendant un `SendMessage`.
-use crate::{app::*, dialogs, draw::*, editor as ed, spell, sys::*, text::*, update};
+use crate::{app::*, dialogs, draw::*, editor as ed, menu::{self, Item, Out}, rich, spell, sys::*, text::*, update};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::UI::Controls::RichEdit::*;
-use windows::Win32::UI::Controls::{EM_GETMODIFY, EM_SETCUEBANNER, EM_SETMODIFY, EM_SETSEL, EM_UNDO, WM_MOUSELEAVE, EM_CANUNDO, EM_CHARFROMPOS};
+use windows::Win32::UI::Controls::{EM_GETMODIFY, EM_SETMODIFY, EM_SETSEL, EM_UNDO, WM_MOUSELEAVE, EM_CANUNDO, EM_CHARFROMPOS};
 use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 
 pub const COPY_TAG: usize = 0x524E;
@@ -35,7 +35,6 @@ mod cmd {
     pub const RECENT: u32 = 100; pub const EOL: u32 = 120; pub const ENC: u32 = 130; pub const REOPEN_ENC: u32 = 140; pub const ZOOM: u32 = 1000; pub const SUGGEST: u32 = 200;
 }
 
-enum Item { Cmd(u32, String, bool, bool), Sep, Sub(String, Vec<Item>) }
 fn it(id: u32, s: &str) -> Item { Item::Cmd(id, s.into(), false, true) }
 fn en(id: u32, s: &str, on: bool) -> Item { Item::Cmd(id, s.into(), false, on) }
 fn ck(id: u32, s: &str, c: bool) -> Item { Item::Cmd(id, s.into(), c, true) }
@@ -83,7 +82,7 @@ pub struct Win {
     pub hwnd: HWND, tabs: RefCell<Vec<Rc<Tab>>>, active: Cell<usize>, dpi: Cell<i32>, fonts: RefCell<Rc<Fonts>>,
     hits: RefCell<Vec<(RECT, Hit)>>, hot: Cell<Hit>, press: Cell<Hit>, drag: Cell<Option<Drag>>, tab_off: Cell<i32>, tracking: Cell<bool>,
     zoom: Cell<i32>, find_ed: Cell<HWND>, repl_ed: Cell<HWND>, find_on: Cell<bool>, repl_on: Cell<bool>, note: RefCell<String>,
-    settings: Cell<bool>, set_off: Cell<i32>, set_max: Cell<i32>, brush: Cell<HBRUSH>, checking: Cell<bool>,
+    settings: Cell<bool>, set_off: Cell<i32>, set_max: Cell<i32>, open: Cell<Hit>, checking: Cell<bool>,
 }
 
 pub fn register(class: &[u16]) {
@@ -131,15 +130,10 @@ impl Win {
             let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), pw(&class), w!("RustNote"), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 980 * dpi / 96, 680 * dpi / 96, None, None, Some(inst()), None)
                 .expect("création de la fenêtre");
             let dpi = GetDpiForWindow(hwnd) as i32;
-            let edit = |cue: &str| {
-                let e = CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), None, WS_CHILD | WINDOW_STYLE(ES_AUTOHSCROLL as u32), 0, 0, 10, 10, Some(hwnd), None, Some(inst()), None).unwrap_or_default();
-                sm(e, EM_SETCUEBANNER, 1, wide(cue).as_ptr() as isize);
-                e
-            };
             let w = Rc::new(Win { hwnd, tabs: Default::default(), active: Cell::new(0), dpi: Cell::new(dpi), fonts: RefCell::new(Rc::new(Fonts::new(dpi))), hits: Default::default(),
                 hot: Cell::new(Hit::None), press: Cell::new(Hit::None), drag: Cell::new(None), tab_off: Cell::new(0), tracking: Cell::new(false), zoom: Cell::new(100),
-                find_ed: Cell::new(edit(t("Rechercher", "Find"))), repl_ed: Cell::new(edit(t("Remplacer par", "Replace with"))), find_on: Cell::new(false), repl_on: Cell::new(false), note: Default::default(),
-                settings: Cell::new(false), set_off: Cell::new(0), set_max: Cell::new(0), brush: Cell::new(HBRUSH::default()), checking: Cell::new(false) });
+                find_ed: Cell::new(rich::field(hwnd, t("Rechercher", "Find"), false)), repl_ed: Cell::new(rich::field(hwnd, t("Remplacer par", "Replace with"), false)), find_on: Cell::new(false), repl_on: Cell::new(false), note: Default::default(),
+                settings: Cell::new(false), set_off: Cell::new(0), set_max: Cell::new(0), open: Cell::new(Hit::None), checking: Cell::new(false) });
             app().wins.borrow_mut().push(w.clone());
             DragAcceptFiles(hwnd, true);
             w.retheme();
@@ -165,13 +159,8 @@ impl Win {
     }
     fn retheme(&self) {
         set_window_dark(self.hwnd, app().dark.get(), true);
-        let old = self.brush.replace(unsafe { CreateSolidBrush(cref(app().theme().field)) });
-        unsafe { let _ = DeleteObject(old.into()); }
         let f = self.fonts();
-        for e in [self.find_ed.get(), self.repl_ed.get()] {
-            sm(e, WM_SETFONT, f.ui.0 as usize, 1);
-            set_window_dark(e, app().dark.get(), false);
-        }
+        for e in [self.find_ed.get(), self.repl_ed.get()] { rich::style_field(e, f.ui, self.dpi.get(), app().theme()); }
         for t in self.all_tabs() { self.look(&t); }
         self.redraw();
     }
@@ -192,7 +181,16 @@ impl Win {
     fn cur(&self) -> Option<Rc<Tab>> { self.tab(self.active.get()) }
     fn fonts(&self) -> Rc<Fonts> { self.fonts.borrow().clone() }
     fn px(&self, v: i32) -> i32 { (v * self.dpi.get() + 48) / 96 }
-    fn redraw(&self) { unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); } }
+    /// Redessine tout ce qui entoure la zone de texte (elle se dessine seule), bande par bande.
+    fn redraw(&self) {
+        let r = client(self.hwnd);
+        if self.settings.get() || self.cur().is_none() { unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); } return; }
+        let b = self.body();
+        self.dirty(rc(0, 0, r.right, b.top + self.px(8)));
+        self.dirty(rc(0, b.top, self.px(14), b.bottom));
+        self.dirty(rc(0, b.bottom, r.right, r.bottom));
+    }
+    fn dirty(&self, r: RECT) { if r.bottom > r.top { unsafe { let _ = InvalidateRect(Some(self.hwnd), Some(&r), false); } } }
     fn focus(&self) { if let Some(t) = self.cur() { if !self.settings.get() { unsafe { let _ = SetFocus(Some(t.edit.get())); } } } }
     pub fn saved(&self) -> SavedWin {
         let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
@@ -550,15 +548,16 @@ impl Win {
 
     fn paint(&self) {
         unsafe {
+            let rects = dirty_rects(self.hwnd);
             let mut ps = PAINTSTRUCT::default();
             let dc = BeginPaint(self.hwnd, &mut ps);
-            let hits = {
-                let c = Canvas::new(dc, ps.rcPaint, client(self.hwnd), self.dpi.get());
+            for r in if rects.is_empty() { vec![ps.rcPaint] } else { rects } {
+                let Some(c) = Canvas::new(dc, r, self.dpi.get()) else { continue };
                 let mut hits = vec![];
                 self.draw(&c, &mut hits);
-                hits
-            };
-            *self.hits.borrow_mut() = hits;
+                drop(c);
+                *self.hits.borrow_mut() = hits;
+            }
             let _ = EndPaint(self.hwnd, &ps);
         }
     }
@@ -566,19 +565,16 @@ impl Win {
         let (th, f, r) = (app().theme(), self.fonts(), client(self.hwnd));
         let p = |v| c.px(v);
         let (hot, press) = (self.hot.get(), self.press.get());
-        let back = |h: Hit| if press == h && hot == h { Some(th.press) } else if hot == h { Some(th.hover) } else { None };
+        let back = |h: Hit| if self.open.get() == h { Some(th.press) } else if press == h && hot == h { Some(th.press) } else if hot == h { Some(th.hover) } else { None };
         let sh = self.strip_h();
 
         // Bandeau : icône, onglets, boutons de fenêtre
         c.fill(rc(0, 0, r.right, sh), th.strip);
-        unsafe {
-            let ic = LoadImageW(Some(inst()), PCWSTR(1 as _), IMAGE_ICON, p(18), p(18), LR_SHARED).unwrap_or_default();
-            let _ = DrawIconEx(c.dc, p(13), (sh - p(18)) / 2, HICON(ic.0), p(18), p(18), 0, None, DI_NORMAL);
-        }
+        c.app_icon(p(13), (sh - p(18)) / 2, p(18));
         hits.push((rc(p(6), p(6), p(40), sh), Hit::Icon));
         let (a, b) = self.tabs_area();
         let (w, tabs) = (self.tab_w(), self.all_tabs());
-        unsafe { IntersectClipRect(c.dc, a, 0, b, sh); }
+        c.clip(rc(a, 0, b.max(a), sh));
         for (i, tab) in tabs.iter().enumerate() {
             let x = a + w * i as i32 - self.tab_off.get();
             if x >= b || x + w <= a { continue; }
@@ -586,18 +582,18 @@ impl Win {
             let on = i == self.active.get() && !self.settings.get();
             let hov = hot == Hit::Tab(i) || hot == Hit::TabClose(i);
             if on {
-                c.round_ex(rc(q.left, q.top, q.right, q.bottom + 1), 8, th.bar, true);
+                c.round_top(q, 8, th.bar);
                 c.round(rc(q.left + p(12), q.top, q.right - p(12), q.top + p(3)), 1, th.accent);
             } else if hov { c.round(rc(q.left + p(2), q.top, q.right - p(2), q.bottom - p(4)), 6, th.hover); }
             c.left(&tab.name(), rc(q.left + p(14), q.top, q.right - p(38), q.bottom), f.small, if on { th.text } else { th.dim });
             let k = rc(q.right - p(34), q.top + p(6), q.right - p(10), q.top + p(30));
             if let Some(bg) = back(Hit::TabClose(i)) { c.round(k, 4, bg); }
-            if tab.dirty.get() && !hov { c.round(rc(k.left + p(8), k.top + p(8), k.left + p(16), k.top + p(16)), 3, if on { th.accent } else { th.dim }); }
+            if tab.dirty.get() && !hov { c.round(rc(k.left + p(8), k.top + p(8), k.left + p(16), k.top + p(16)), 4, if on { th.accent } else { th.dim }); }
             else if on || hov { c.center("\u{E8BB}", k, f.cap, th.dim); }
             hits.push((rc(q.left.max(a), 0, q.right.min(b), sh), Hit::Tab(i)));
             if k.left >= a && k.right <= b { hits.push((k, Hit::TabClose(i))); }
         }
-        unsafe { SelectClipRgn(c.dc, None); }
+        c.unclip();
         let nx = (a + w * tabs.len() as i32 - self.tab_off.get()).min(b) + p(6);
         let nt = rc(nx, p(8), nx + p(32), p(38));
         if let Some(bg) = back(Hit::NewTab) { c.round(nt, 5, bg); }
@@ -617,7 +613,7 @@ impl Win {
         let (y0, y1) = (sh, sh + p(42));
         c.fill(rc(0, y0, r.right, y1), th.bar);
         let mut x = p(8);
-        let mut button = |x: &mut i32, w: i32, s: &str, font: HFONT, h: Hit| {
+        let mut button = |x: &mut i32, w: i32, s: &str, font: Font, h: Hit| {
             let q = rc(*x, y0 + p(5), *x + w, y1 - p(5));
             if let Some(bg) = back(h) { c.round(q, 5, bg); }
             c.center(s, q, font, th.text);
@@ -659,9 +655,9 @@ impl Win {
         let b = self.body();
         if self.settings.get() {
             c.fill(rc(0, y1, r.right, r.bottom), th.edit);
-            unsafe { IntersectClipRect(c.dc, 0, y1, r.right, r.bottom); }
+            c.clip(rc(0, y1, r.right, r.bottom.max(y1)));
             self.draw_settings(c, hits, y1);
-            unsafe { SelectClipRgn(c.dc, None); }
+            c.unclip();
             return;
         }
         c.fill(b, th.edit);
@@ -680,7 +676,7 @@ impl Win {
             c.round(q, 5, th.field);
             c.outline(q, 5, if focus == e { th.accent } else { th.line });
         }
-        let mut btn = |x: i32, row: i32, w: i32, s: &str, font: HFONT, id: u8, on: bool| {
+        let mut btn = |x: i32, row: i32, w: i32, s: &str, font: Font, id: u8, on: bool| {
             let q = rc(x, y0 + p(6 + 40 * row), x + w, y0 + p(40 + 40 * row));
             if on { c.round(q, 5, th.accent) } else if hot == Hit::Find(id) { c.round(q, 5, th.hover) }
             c.center(s, q, font, if on { th.on_accent } else { th.text });
@@ -808,10 +804,10 @@ impl Win {
                     let s = rc(q.right - p(58), y + p(20), q.right - p(18), y + p(40));
                     if on { c.round(s, 10, th.accent) } else { c.outline(s, 10, th.dim) }
                     let kx = if on { s.right - p(16) } else { s.left + p(4) };
-                    c.round(rc(kx, s.top + p(4), kx + p(13), s.top + p(17)), 6, if on { th.on_accent } else { th.dim });
+                    c.round(rc(kx, s.top + p(4), kx + p(13), s.top + p(17)), 7, if on { th.on_accent } else { th.dim });
                 }
                 K::Value(s) => {
-                    c.text(&s, rc(edge, y, q.right - p(42), q.bottom), f.ui, th.text, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+                    c.right(&s, rc(edge, y, q.right - p(42), q.bottom), f.ui, th.text);
                     c.center("\u{E70D}", rc(q.right - p(38), y, q.right - p(14), q.bottom), f.cap, th.dim);
                 }
                 K::Button(s) => {
@@ -831,6 +827,23 @@ impl Win {
     // ───── Menus et commandes ─────
 
     fn popup(&self, items: Vec<Item>, x: i32, y: i32) -> u32 {
+        match self.popup_ex(&items, x, y, false, None) { Out::Cmd(c) => c, _ => 0 }
+    }
+    fn popup_ex(&self, items: &[Item], x: i32, y: i32, keys: bool, bar: Option<u8>) -> Out {
+        let mut p = POINT { x, y };
+        unsafe { let _ = ClientToScreen(self.hwnd, &mut p); }
+        if ed::screen_reader() { return Out::Cmd(self.native(items, p)); }
+        let under = |mut q: POINT| {
+            unsafe { let _ = ScreenToClient(self.hwnd, &mut q); }
+            match self.hit(q.x, q.y) { Hit::Menu(i) => Some(i), _ => None }
+        };
+        let r = menu::track(self.hwnd, items, p.x, p.y, self.dpi.get(), keys, bar.map(|i| (i, &under as &dyn Fn(POINT) -> Option<u8>)));
+        self.hot.set(Hit::None);
+        self.redraw();
+        r
+    }
+    /// Menu standard de Windows : les lecteurs d'écran savent le lire.
+    fn native(&self, items: &[Item], p: POINT) -> u32 {
         unsafe fn build(items: &[Item]) -> HMENU {
             let m = CreatePopupMenu().unwrap_or_default();
             for i in items {
@@ -843,9 +856,7 @@ impl Win {
             m
         }
         unsafe {
-            let m = build(&items);
-            let mut p = POINT { x, y };
-            let _ = ClientToScreen(self.hwnd, &mut p);
+            let m = build(items);
             let r = TrackPopupMenuEx(m, (TPM_RETURNCMD | TPM_RIGHTBUTTON).0, p.x, p.y, self.hwnd, None).0 as u32;
             let _ = DestroyMenu(m);
             self.hot.set(Hit::None);
@@ -854,14 +865,32 @@ impl Win {
         }
     }
     fn below(&self, h: Hit) -> (i32, i32) { self.hits.borrow().iter().find(|x| x.1 == h).map_or((0, self.strip_h()), |x| (x.0.left, x.0.bottom + 2)) }
-    fn menu(&self, i: u8) {
+    /// Menus de la barre : on passe de l'un à l'autre à la souris ou aux flèches.
+    fn menu(&self, mut i: u8, mut keys: bool) {
+        loop {
+            let items = self.bar_items(i);
+            let (x, y) = self.below(Hit::Menu(i));
+            self.open.set(Hit::Menu(i));
+            self.redraw();
+            unsafe { let _ = UpdateWindow(self.hwnd); }
+            let r = self.popup_ex(&items, x, y, keys, Some(i));
+            self.open.set(Hit::None);
+            match r {
+                Out::Bar(j) => { i = j; keys = false; }
+                Out::Step(d) => { i = (i as i8 + d).rem_euclid(3) as u8; keys = true; }
+                Out::Cmd(c) => return self.exec(c),
+                Out::None => return,
+            }
+        }
+    }
+    fn bar_items(&self, i: u8) -> Vec<Item> {
         let (sel, undo, redo, has_path) = self.cur().map_or((false, false, false, false), |t| {
             let h = t.edit.get();
             let (a, b) = ed::sel(h);
             let p = t.path.borrow().is_some();
             (b > a, sm(h, EM_CANUNDO, 0, 0) != 0, sm(h, EM_CANREDO, 0, 0) != 0, p)
         });
-        let items = match i {
+        match i {
             0 => {
                 let recent = { let s = app().set.borrow(); if s.recent_on { s.recent.clone() } else { vec![] } };
                 let mut r: Vec<Item> = recent.iter().enumerate().map(|(i, p)| it(cmd::RECENT + i as u32, &p.display().to_string())).collect();
@@ -884,10 +913,23 @@ impl Win {
                     ck(cmd::STATUS, t("Barre d'état", "Status bar"), status), ck(cmd::WRAP, t("Retour automatique à la ligne", "Word wrap"), wrap),
                     Item::Cmd(cmd::MARKDOWN, t("Affichage Markdown", "Markdown view").into(), self.cur().is_some_and(|t| t.md_on()), mdset)]
             }
-        };
-        let (x, y) = self.below(Hit::Menu(i));
-        let r = self.popup(items, x, y);
-        self.exec(r);
+        }
+    }
+    /// Clic droit dans un champ de recherche.
+    fn field_menu(&self, h: HWND, screen: POINT) {
+        let mut p = screen;
+        unsafe { let _ = SetFocus(Some(h)); let _ = ScreenToClient(self.hwnd, &mut p); }
+        let (a, b) = ed::sel(h);
+        let r = self.popup(vec![en(cmd::UNDO, t("Annuler", "Undo"), sm(h, EM_CANUNDO, 0, 0) != 0), Item::Sep, en(cmd::CUT, t("Couper", "Cut"), b > a), en(cmd::COPY, t("Copier", "Copy"), b > a), it(cmd::PASTE, t("Coller", "Paste")),
+            Item::Sep, it(cmd::ALL, t("Sélectionner tout", "Select all"))], p.x, p.y);
+        match r {
+            cmd::UNDO => { sm(h, EM_UNDO, 0, 0); }
+            cmd::CUT => { sm(h, WM_CUT, 0, 0); }
+            cmd::COPY => { sm(h, WM_COPY, 0, 0); }
+            cmd::PASTE => ed::paste(h),
+            cmd::ALL => { sm(h, EM_SETSEL, 0, -1); }
+            _ => {}
+        }
     }
     fn context(&self, screen: Option<(i32, i32)>) {
         let Some(tab) = self.cur() else { return };
@@ -1335,7 +1377,7 @@ impl Win {
             WM_SIZE => if wp != SIZE_MINIMIZED as usize { self.ensure_visible(); self.layout(); self.touch(); },
             WM_MOVE => self.touch(),
             WM_SETFOCUS => self.focus(),
-            WM_ACTIVATE => { if wp & 0xFFFF != 0 { unsafe { let _ = PostMessageW(Some(self.hwnd), WM_APP + 2, WPARAM(0), LPARAM(0)); } } return None; }
+            WM_ACTIVATE => { if wp & 0xFFFF == 0 { menu::cancel(); } else { unsafe { let _ = PostMessageW(Some(self.hwnd), WM_APP + 2, WPARAM(0), LPARAM(0)); } } return None; }
             x if x == WM_APP + 2 => self.check_disk(),
             update::WM_UPDATE => self.on_update(),
             spell::WM_SPELL => for d in spell::take_done() {
@@ -1359,7 +1401,7 @@ impl Win {
                         if i != self.active.get() || self.settings.get() { self.activate(i); self.check_disk(); }
                         if self.count() > i { self.drag.set(Some(Drag { x, y, moved: false })); unsafe { SetCapture(self.hwnd); } }
                     }
-                    Hit::Menu(i) => { self.press.set(Hit::None); self.menu(i); }
+                    Hit::Menu(i) => { self.press.set(Hit::None); self.menu(i, false); }
                     Hit::None if y > self.body().top => self.focus(),
                     _ => self.redraw(),
                 }
@@ -1399,11 +1441,6 @@ impl Win {
             WM_NOTIFY => {
                 let n = unsafe { &*(lp as *const windows::Win32::UI::Controls::NMHDR) };
                 if n.code == EN_SELCHANGE { self.redraw_status(); }
-            }
-            WM_CTLCOLOREDIT => {
-                let th = app().theme();
-                unsafe { SetTextColor(HDC(wp as _), cref(th.text)); SetBkColor(HDC(wp as _), cref(th.field)); }
-                return Some(self.brush.get().0 as isize);
             }
             WM_TIMER => match wp {
                 T_SAVE => { unsafe { let _ = KillTimer(Some(self.hwnd), T_SAVE); } if !app().quitting.get() { app().save_session(); } }
@@ -1457,7 +1494,7 @@ impl Win {
             WM_DESTROY => {
                 for t in self.all_tabs() { t.doc.take(); }
                 app().wins.borrow_mut().retain(|w| w.hwnd != self.hwnd);
-                unsafe { let _ = DeleteObject(self.brush.get().into()); if app().wins.borrow().is_empty() { PostQuitMessage(0); } }
+                unsafe { if app().wins.borrow().is_empty() { PostQuitMessage(0); } }
             }
             _ => return None,
         }
@@ -1484,7 +1521,7 @@ impl Win {
         let in_find = h == self.find_ed.get() || h == self.repl_ed.get();
         if alt && !ctrl {
             let i = match vk as u8 { b'F' => 0, b'M' | b'E' => 1, b'A' | b'V' => 2, _ => return false };
-            if !self.settings.get() { self.menu(i); }
+            if !self.settings.get() { self.menu(i, true); }
             return true;
         }
         if !ctrl {
@@ -1492,7 +1529,7 @@ impl Win {
                 VK_F3 => self.exec(if shift { cmd::PREV } else { cmd::NEXT }),
                 VK_F5 if in_edit => self.exec(cmd::DATE),
                 VK_F10 if shift && in_edit => self.context(None),
-                VK_F10 => self.menu(0),
+                VK_F10 => if !self.settings.get() { self.menu(0, true) },
                 VK_APPS if in_edit => self.context(None),
                 VK_INSERT if shift && in_edit => self.exec(cmd::PASTE),
                 VK_DELETE if shift && in_edit => self.exec(cmd::CUT),
@@ -1541,6 +1578,19 @@ impl Win {
     }
 }
 
+/// Zones à redessiner, séparément : leur boîte englobante couvrirait toute la fenêtre. Vide s'il y en a trop.
+fn dirty_rects(h: HWND) -> Vec<RECT> {
+    unsafe {
+        let rgn = CreateRectRgn(0, 0, 0, 0);
+        GetUpdateRgn(h, rgn, false);
+        let mut buf = [0usize; 32]; // en-tête de 32 octets puis des RECT de 16
+        let n = GetRegionData(rgn, size_of_val(&buf) as u32, Some(buf.as_mut_ptr() as *mut RGNDATA));
+        let _ = DeleteObject(rgn.into());
+        if n == 0 { return vec![]; }
+        let d = buf.as_ptr() as *const RGNDATA;
+        std::slice::from_raw_parts((d as *const u8).add((*d).rdh.dwSize as usize) as *const RECT, (*d).rdh.nCount as usize).to_vec()
+    }
+}
 fn new_window() {
     let w = Win::create();
     w.tabs.borrow_mut().push(Tab::new(None));
@@ -1572,6 +1622,12 @@ pub fn pre_translate(m: &MSG) -> bool {
             let mut p = POINT { x: lo(m.lParam.0), y: hi(m.lParam.0) };
             unsafe { let _ = ClientToScreen(m.hwnd, &mut p); }
             w.context(Some((p.x, p.y)));
+            true
+        }
+        WM_RBUTTONUP if m.hwnd == w.find_ed.get() || m.hwnd == w.repl_ed.get() => {
+            let mut p = POINT { x: lo(m.lParam.0), y: hi(m.lParam.0) };
+            unsafe { let _ = ClientToScreen(m.hwnd, &mut p); }
+            w.field_menu(m.hwnd, p);
             true
         }
         WM_MOUSEWHEEL if in_edit && m.wParam.0 & 8 != 0 => { w.set_zoom(w.zoom.get() + if (m.wParam.0 >> 16) as i16 > 0 { 10 } else { -10 }); true }

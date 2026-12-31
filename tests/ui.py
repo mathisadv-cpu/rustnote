@@ -37,7 +37,7 @@ class App:
         u.EnumChildWindows(self.h, C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)(lambda h, _: (out.append(h) if self.cls(h) == cls and u.IsWindowVisible(h) else None, True)[1]), 0)
         return out
     @property
-    def ed(self): return self.kids('RICHEDIT50W')[0]
+    def ed(self): return self.kids('RustNoteText')[0]
     def text(self, h=None):
         h = h or self.ed
         n = u.SendMessageW(h, 14, 0, None); b = C.create_unicode_buffer(n + 1); u.SendMessageW(h, 13, n + 1, C.cast(b, C.c_void_p)); return b.value.replace('\r\n', '\n').replace('\r', '\n')
@@ -79,10 +79,12 @@ class App:
         raw = b''.join(b'\0' + px[(i * w + m) * 4:((i + 1) * w - m) * 4] for i in range(n - m)); w, n = w - 2 * m, n - m
         ch = lambda t, x: struct.pack('>I', len(x)) + t + x + struct.pack('>I', zlib.crc32(t + x))
         pathlib.Path(path).write_bytes(b'\x89PNG\r\n\x1a\n' + ch(b'IHDR', struct.pack('>IIBBBBB', w, n, 8, 6, 0, 0, 0)) + ch(b'IDAT', zlib.compress(raw, 6)) + ch(b'IEND', b''))
+        return raw
     def close(self):
         u.PostMessageW(self.h, 0x10, 0, 0)
         try: self.p.wait(6)
         except subprocess.TimeoutExpired: return False
+        assert self.p.returncode == 0, f'code de sortie {self.p.returncode:#x}'
         return True
     def kill(self):
         if self.p.poll() is None: self.p.kill()
@@ -101,7 +103,7 @@ def t_edit(d, exe):
     a.type('X'); assert a.title().startswith('*a.txt') and a.text().startswith('Xun')
     a.key('Z', CTRL); assert a.text().startswith('un'); a.key('Y', CTRL); assert a.text().startswith('Xun')
     a.key('Z', CTRL)
-    a.key('H', CTRL); e = a.kids('Edit'); assert len(e) == 2
+    a.key('H', CTRL); e = a.kids('RustNoteField'); assert len(e) == 2
     a.type('UN', e[0]); a.type('dix', e[1])
     r = W.RECT(); u.GetClientRect(a.h, C.byref(r)); a.shot(d / 'replace.png')
     # « Tout remplacer » est le second bouton de la deuxième ligne
@@ -111,7 +113,7 @@ def t_edit(d, exe):
     a.key('Y', CTRL); a.key('S', CTRL)
     assert f.read_bytes() == b'dix\r\ndeux\r\ndix trois\r\n', f.read_bytes()
     assert a.title() == 'a.txt - RustNote', a.title()
-    a.key(ESC, h=e[0]); assert not a.kids('Edit')
+    a.key(ESC, h=e[0]); assert not a.kids('RustNoteField')
     a.key('G', CTRL); w = dialog(a); ed = []
     u.EnumChildWindows(w, C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)(lambda h, _: (ed.append(h), True)[1]), 0)
     a.type('3', ed[0]); u.PostMessageW(ed[0], 0x100, ENTER, 0); time.sleep(.3); a.type('>')
@@ -165,8 +167,65 @@ def t_dialogs(d, exe):
     assert a.text() == 'modifié ailleurs', a.text()
     a.key(0x74); assert ':' in a.text(), 'F5 insère heure et date'
     s = u.GetDpiForWindow(a.h) / 96; r = W.RECT(); u.GetClientRect(a.h, C.byref(r))
-    a.click(r.right - int(26 * s), int(63 * s)); assert not a.kids('RICHEDIT50W'); a.shot(d / 'settings.png')
-    a.key(ESC, h=a.h); assert a.kids('RICHEDIT50W')
+    a.click(r.right - int(26 * s), int(63 * s)); assert not a.kids('RustNoteText'); a.shot(d / 'settings.png')
+    a.key(ESC, h=a.h); assert a.kids('RustNoteText')
+
+class Interrupted(Exception): pass
+
+def popups(a, n=1):
+    for _ in range(40):
+        if len(w := a.windows('RustNoteMenu')) == n: return w
+        time.sleep(.05)
+    # Un menu se ferme, à raison, quand une autre application passe devant : ce n'est alors pas un échec.
+    if n and u.GetForegroundWindow() != a.h: raise Interrupted('une autre fenêtre est passée devant')
+    raise AssertionError(f'{n} menu(s) attendu(s), {len(w)} ouvert(s)')
+
+def t_menus(d, exe):
+    f = d / 'm.txt'; f.write_text('mot')
+    a = App(exe, d / 'data', f); yield a
+    s = u.GetDpiForWindow(a.h) / 96; px = lambda v: int(v * s)
+    def at(h, x, y, *msgs):
+        for m in msgs: u.PostMessageW(h, m, 0, (y << 16) | (x & 0xFFFF))
+        time.sleep(.35)
+    a.click(px(35), px(63)); w = popups(a)[0]; a.shot(d / 'fichier.png', w)
+    at(a.h, px(105), px(63), 0x200); popups(a)                                  # glisser vers « Modifier »
+    a.shot(d / 'modifier.png'); a.key(ESC, h=a.h); popups(a, 0)
+    a.click(px(175), px(63)); w = popups(a)[0]                                  # Affichage > Zoom > Zoom avant
+    at(w, px(60), px(18 + 4 + 16), 0x200); sub = [x for x in popups(a, 2) if x != w][0]
+    at(sub, px(60), px(18 + 4 + 16), 0x200, 0x201, 0x202); popups(a, 0); a.shot(d / 'zoom.png')
+    a.click(px(35), px(63)); popups(a); a.click(px(500), px(400)); popups(a, 0)  # clic à côté
+    a.click(px(35), px(63)); popups(a); a.click(px(35), px(63)); popups(a, 0)    # second clic : referme
+    a.key(0x79); popups(a)                                                       # F10, flèche droite, bas, Entrée
+    a.key(0x27, h=a.h); popups(a); a.key(0x23, h=a.h); a.key(0x26, h=a.h); a.key(ENTER, h=a.h); popups(a, 0)
+    assert ':' in a.text() and 'mot' in a.text(), ('Heure/Date au clavier', a.text())
+    a.type('X'); assert 'X' in a.text(), 'le texte garde le focus'
+
+def t_scroll(d, exe):
+    """L'image décalée au défilement doit être identique à un dessin complet."""
+    f = d / 's.md'; f.write_text('# Titre\n' + ''.join(f'ligne {i} **gras** `code` et une fôte\n' + '## Section\n' * (i % 7 == 0) for i in range(300)), encoding='utf-8')
+    a = App(exe, d / 'data', f); yield a
+    time.sleep(1.5)
+    def same(what):
+        time.sleep(.25); p = a.shot(d / 'a.png', a.ed); u.InvalidateRect(W.HWND(a.ed), None, False); time.sleep(.25); q = a.shot(d / 'b.png', a.ed)
+        # Tolérance : le lissage de la vague rouge s'arrondit un peu différemment au bord d'une bande.
+        assert max((abs(x - y) for x, y in zip(p, q) if x != y), default=0) <= 32, what
+    seen = set()
+    for delta in [-120] * 6 + [-360, 120, 240, -120]:
+        u.PostMessageW(a.ed, 0x20A, (delta & 0xFFFF) << 16, 0); time.sleep(.4); same(f'molette {delta}'); seen.add((d / 'b.png').read_bytes())
+    assert len(seen) > 6, 'la molette doit défiler'
+    for code in (3, 1, 2, 7): u.PostMessageW(a.ed, 0x115, code, 0); same(f'barre {code}')
+
+def t_long(d, exe):
+    """La barre de défilement d'un long fichier se stabilise, et la fin est accessible."""
+    f = d / 'long.log'; f.write_text(''.join(f'ligne {i}\n' for i in range(60000)))
+    a = App(exe, d / 'data', f); yield a
+    class SI(C.Structure): _fields_ = [('cb', W.UINT), ('mask', W.UINT), ('lo', C.c_int), ('hi', C.c_int), ('page', W.UINT), ('pos', C.c_int), ('track', C.c_int)]
+    def bar(): s = SI(28, 0x17); u.GetScrollInfo(W.HWND(a.ed), 1, C.byref(s)); return s.hi, s.pos
+    t = time.time()
+    while bar()[0] < 500_000 and time.time() - t < 15: time.sleep(.1)
+    full = bar()[0]; assert full > 500_000, full
+    u.PostMessageW(a.ed, 0x20A, (-120 & 0xFFFF) << 16, 0); time.sleep(.8); assert 20 < bar()[1] < 200, bar()
+    a.key(0x23, CTRL); hi, pos = bar(); assert hi >= full and pos > hi * .9, (full, hi, pos)
 
 def t_big(d, exe):
     f = d / 'big.log'; line = 'ligne de journal numéro {:07d} — tout va bien\n'
@@ -192,21 +251,26 @@ def t_clipboard(d, exe):
 def smoke(exe):
     from concurrent.futures import ThreadPoolExecutor
     root = pathlib.Path(tempfile.mkdtemp(prefix='rustnote-ui-'))
-    def run(fn):
-        d = root / fn.__name__; d.mkdir(); apps = []
+    def run(fn, tries=4):
+        d = root / f'{fn.__name__}{tries if tries < 4 else ""}'; d.mkdir(); apps = []
         try:
             for a in fn(d, exe): apps.append(a)
             for a in apps: assert a.p.poll() in (None, 0) or a is not apps[-1], 'plantage'
             return fn.__name__, None
+        except Interrupted as e:
+            print('   repris :', e)
+            return run(fn, tries - 1) if tries > 1 else (fn.__name__, str(e))
         except Exception as e:
-            import traceback; return fn.__name__, traceback.format_exc(limit=-1)
+            import traceback; return fn.__name__, traceback.format_exc()
         finally:
             for a in apps: a.kill()
-    with ThreadPoolExecutor(3) as ex: res = list(ex.map(run, [t_big, t_session, t_files, t_edit, t_dialogs, t_markdown] + [t_clipboard] * ('--clipboard' in sys.argv)))
+    only = [x for x in sys.argv[1:] if x.startswith('t_')]
+    with ThreadPoolExecutor(3) as ex: res = list(ex.map(run, [globals()[n] for n in only] or [t_big, t_session, t_files, t_edit, t_dialogs, t_markdown, t_scroll, t_long] + [t_clipboard] * ('--clipboard' in sys.argv)))
+    if not only: res.append(run(t_menus))      # seul : les menus ont besoin du premier plan
     for n, e in res: print('ÉCHEC' if e else 'ok   ', n, e or '')
     print(root)
     return any(e for _, e in res)
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
-    sys.exit(smoke(sys.argv[1] if len(sys.argv) > 1 and sys.argv[1][0] != '-' else 'target/release/rustnote.exe'))
+    sys.exit(smoke(sys.argv[1] if len(sys.argv) > 1 and sys.argv[1].endswith('.exe') else 'target/release/rustnote.exe'))

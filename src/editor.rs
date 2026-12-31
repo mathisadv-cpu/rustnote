@@ -13,9 +13,23 @@ pub const MD_MAX: usize = 100_000;
 const RICH_MAX: usize = 2_000_000;
 
 pub fn create(parent: HWND, len: usize) -> HWND {
+    // Un lecteur d'écran s'appuie sur l'accessibilité intégrée au contrôle standard.
+    let h = if screen_reader() { HWND::default() } else { crate::rich::create(parent) };
+    if h.is_invalid() { create_std(parent, len) } else { setup(h, len) }
+}
+pub fn screen_reader() -> bool {
+    let mut v = windows::core::BOOL(0);
+    unsafe { let _ = SystemParametersInfoW(SPI_GETSCREENREADER, 0, Some(&mut v as *mut _ as _), Default::default()); }
+    v.as_bool()
+}
+/// Contrôle standard, dessiné par GDI : lecteurs d'écran et impression.
+pub fn create_std(parent: HWND, len: usize) -> HWND {
     let style = WINDOW_STYLE((WS_CHILD | WS_VSCROLL | WS_HSCROLL | WS_CLIPSIBLINGS).0
         | (ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_NOHIDESEL) as u32 | ES_NOOLEDRAGDROP);
     let h = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), MSFTEDIT_CLASS, None, style, 0, 0, 10, 10, Some(parent), None, Some(inst()), None).unwrap_or_default() };
+    setup(h, len)
+}
+fn setup(h: HWND, len: usize) -> HWND {
     let mode = if len > RICH_MAX { TM_PLAINTEXT } else { TM_RICHTEXT };
     sm(h, EM_SETTEXTMODE, (mode.0 | TM_MULTILEVELUNDO.0) as usize, 0);
     sm(h, EM_EXLIMITTEXT, 0, 0x7FFF_FFFE);
@@ -260,6 +274,7 @@ mod tests {
             let t: Vec<u16> = (0..20_000).flat_map(|i| format!("ligne de journal numéro {i:07} — tout va bien\r").encode_utf16().collect::<Vec<_>>()).collect();
             for name in ["ouverture", "remplacement"] {
                 let h = create(p, usize::MAX);
+                let _ = SetWindowPos(h, None, 0, 0, 980, 600, SWP_NOZORDER | SWP_SHOWWINDOW);
                 let d = document(h);
                 apply_look(h, &d);
                 let z = t.clone();

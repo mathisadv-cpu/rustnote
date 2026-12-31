@@ -12,11 +12,11 @@ Le bloc-notes de Windows, réécrit en Rust : natif, léger, sans IA ni compte.
 
 | | Bloc-notes | RustNote | Écart |
 |---|---:|---:|---:|
-| RAM (Gestionnaire des tâches) | 81,4 Mo | **2,7 Mo** | 30 fois moins |
-| Mémoire réservée | 136,7 Mo | **4,4 Mo** | 31 fois moins |
+| RAM (Gestionnaire des tâches) | 81,4 Mo | **3,9 Mo** | 21 fois moins |
+| Mémoire réservée | 136,7 Mo | **6,7 Mo** | 20 fois moins |
 | Place sur le disque | 18,0 Mo | **4,8 Mo** | 3,7 fois moins |
 
-<sub>Une mesure sur un même PC le 31 décembre 2026, 8 secondes après l'ouverture : Bloc-notes 11.2607.14.0 et RustNote 1.0.0 avec un onglet vide. Le Bloc-notes a pu rouvrir des onglets de sa session précédente. La RAM varie avec les fichiers ouverts ; RustNote affiche la sienne dans sa barre d'état. Disque : dossier d'installation complet, désinstalleur compris.</sub>
+<sub>Mesures sur un même PC le 31 décembre 2026, 8 secondes après l'ouverture : Bloc-notes de Windows 11 (11.2607.14.0, une mesure, il a pu rouvrir des onglets de sa session précédente) et RustNote 1.1.0 avec un onglet vide (médiane de six mesures). L'ancien Bloc-notes classique, sans onglets ni Markdown, reste plus léger : 2,1 Mo. La RAM varie avec les fichiers ouverts ; RustNote affiche sa mémoire réservée dans sa barre d'état. Disque : dossier d'installation complet, désinstalleur compris.</sub>
 
 ## Ce qu'il fait
 
@@ -26,6 +26,7 @@ Le bloc-notes de Windows, réécrit en Rust : natif, léger, sans IA ni compte.
 - **Markdown** : barre d'outils et mise en forme en direct. Le fichier reste du texte pur.
 - **Encodages** : ANSI, UTF-16 LE/BE, UTF-8 avec ou sans BOM ; fins de ligne CRLF, LF et CR.
 - **Orthographe** avec le correcteur de Windows, impression, zoom, thème clair ou sombre, interface en français et en anglais.
+- **Rendu net et fluide** : texte et icônes par DirectWrite, menus et défilement animés à la fréquence de l'écran.
 - **Mises à jour** depuis les releases de ce dépôt, contrôlées par empreinte SHA-256.
 
 ## Installer
@@ -44,7 +45,7 @@ La seule connexion automatique est la recherche de mise à jour, une fois par jo
 cargo build --release
 cargo test
 python tests/ui.py                                  # pilote la vraie fenêtre
-iscc /DVersion=1.0.0 installer\rustnote.iss         # Inno Setup 6
+iscc /DVersion=1.1.0 installer\rustnote.iss         # Inno Setup 6
 ```
 
 Publier une version : changer `version` dans `Cargo.toml`, puis pousser le tag `vX.Y.Z`. GitHub Actions teste, compile et publie l'installateur.

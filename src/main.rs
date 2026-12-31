@@ -5,6 +5,8 @@ mod dialogs;
 mod draw;
 mod editor;
 mod markdown;
+mod menu;
+mod rich;
 mod spell;
 mod sys;
 mod text;
@@ -52,7 +54,6 @@ fn main() {
         }
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let _ = LoadLibraryW(w!("msftedit.dll"));
-        draw::start_gdiplus();
         a.refresh_dark();
         win::register(&class);
         win::restore(files);
