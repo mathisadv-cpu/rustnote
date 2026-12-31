@@ -39,6 +39,11 @@ section{margin-bottom:72px}
 .keys{width:100%;border-collapse:collapse}
 .keys td{padding:9px 0;border-bottom:1px solid var(--line)}
 .keys td:last-child{text-align:right}
+.vs th{font-weight:400;text-align:left;padding:9px 0;border-bottom:1px solid var(--line)}
+.vs td,.vs thead th+th{text-align:right;padding-left:16px;white-space:nowrap}
+.vs thead th{color:var(--dim);font-size:.92rem}
+.vs b{color:var(--rust)}
+.how{color:var(--dim);font-size:.86rem;max-width:56em}
 kbd{font:.86em Consolas,monospace;background:var(--sheet);border:1px solid var(--line);border-radius:4px;padding:3px 7px;white-space:nowrap}
 .note{max-width:44em}
 footer{border-top:1px solid var(--line);padding-block:26px 48px;color:var(--dim);font-size:.92rem}
@@ -65,6 +70,16 @@ footer{border-top:1px solid var(--line);padding-block:26px 48px;color:var(--dim)
   <div><dt>de mémoire avec trois onglets ouverts</dt><dd>≈ 5 Mo</dd></div>
   <div><dt>pour afficher la fenêtre, sur le PC de développement</dt><dd>≈ 60 ms</dd></div>
 </dl>
+<section>
+  <h2>Face au Bloc-notes de Windows 11</h2>
+  <table class="keys vs">
+    <thead><tr><th></th><th scope="col">Bloc-notes</th><th scope="col">RustNote</th></tr></thead>
+    <tr><th scope="row">RAM, selon le Gestionnaire des tâches</th><td>81,4 Mo</td><td><b>2,7 Mo</b></td></tr>
+    <tr><th scope="row">Mémoire réservée</th><td>136,7 Mo</td><td><b>4,4 Mo</b></td></tr>
+    <tr><th scope="row">Place sur le disque</th><td>18,0 Mo</td><td><b>4,8 Mo</b></td></tr>
+  </table>
+  <p class="how">Une mesure sur un même PC le 31 décembre 2026, 8 secondes après l'ouverture : Bloc-notes 11.2607.14.0 et RustNote 1.0.0 avec un onglet vide. Le Bloc-notes a pu rouvrir des onglets de sa session précédente. La RAM varie avec les fichiers ouverts. Disque : dossier d'installation complet, désinstalleur compris.</p>
+</section>
 <section>
   <h2>Ce que tu connais déjà</h2>
   <ul class="list">

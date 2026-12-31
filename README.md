@@ -8,6 +8,16 @@ Le bloc-notes de Windows, réécrit en Rust : natif, léger, sans IA ni compte.
 
 ![RustNote en thème sombre](docs/sombre.png)
 
+## Face au Bloc-notes de Windows 11
+
+| | Bloc-notes | RustNote | Écart |
+|---|---:|---:|---:|
+| RAM (Gestionnaire des tâches) | 81,4 Mo | **2,7 Mo** | 30 fois moins |
+| Mémoire réservée | 136,7 Mo | **4,4 Mo** | 31 fois moins |
+| Place sur le disque | 18,0 Mo | **4,8 Mo** | 3,7 fois moins |
+
+<sub>Une mesure sur un même PC le 31 décembre 2026, 8 secondes après l'ouverture : Bloc-notes 11.2607.14.0 et RustNote 1.0.0 avec un onglet vide. Le Bloc-notes a pu rouvrir des onglets de sa session précédente. La RAM varie avec les fichiers ouverts ; RustNote affiche la sienne dans sa barre d'état. Disque : dossier d'installation complet, désinstalleur compris.</sub>
+
 ## Ce qu'il fait
 
 - **Onglets** à réordonner, à détacher vers une autre fenêtre, à rouvrir avec Ctrl+Maj+T.
